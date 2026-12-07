@@ -241,6 +241,18 @@ request already ran every test on that system in Desktop. Its Rust cache is
 Desktop's on the same system. The repository keeps 10 GB of caches and evicts
 the least recently used past that, and two caches for one build were 4 GB of it.
 
+On a pull request, Desktop on Linux runs every test, and on Windows and macOS
+runs the `ci-native` profile in `.config/nextest.toml`: every crate and test
+binary, and in `hotline-core` every module but the few its filterset names,
+which carry no mark of the platform. Everything is still compiled and linted
+there. A push to main, a manual run, and a pull request from a `release/` branch
+run every test on all three systems. `scripts/ci_native.py` reads the sources
+for files, paths, processes, the shell, sockets, the keychain, the environment
+and `cfg` on the operating system, in a module, in the test fixtures it shares
+and in any other module it calls into (a test that calls `backup::hold` is a
+file system test), and fails Shared checks when a module with one falls outside
+that filterset. A new module that opens a file cannot silently stop running on
+Windows. Add a rule to `ci-native` for what the check names.
 
 **Maintenance** can be dispatched for a shell probe, to warm main's four
 release caches, or to validate four unsigned builds. Verify requests validation
@@ -285,8 +297,8 @@ green and is named as flaky three ways. The test step's log has
 `TRY 1 FAIL` on its line, with that attempt's output, then `TRY 2 PASS`;
 the summary at its end lists it as `FLAKY 2/2`. The run has a warning
 annotation, *Flaky test*. And the job's summary has a table, written by
-`scripts/flaky_tests.py` from `target/nextest/ci/junit.xml`, of the test
-binary, the test and how many attempts failed. A flaky test in that table
+`scripts/flaky_tests.py` from `target/nextest/ci/junit.xml` (`ci-native` on a pull
+request's Windows and macOS legs), of the test binary, the test and how many attempts failed. A flaky test in that table
 is a task, not a pass: run it alone and under load until it fails, and
 fix the cause.
 

@@ -78,6 +78,11 @@ jobs:
           bun run test
       - name: Check repository scripts and harness registration
         run: python3 -m unittest discover -s scripts -p 'test_*.py'
+      # Windows and macOS run a selection of the tests on a pull request
+      # (.config/nextest.toml, profile ci-native); this fails when a module
+      # that touches the platform falls outside it.
+      - name: Check the native test selection
+        run: python3 scripts/ci_native.py
       - name: Check installer scripts
         run: python3 -m unittest discover -s site/tests -p 'test_*.py'
 
@@ -120,6 +125,12 @@ jobs:
     # for when grizzly is busy or down.
     runs-on: ${{ matrix.os != 'macos' && vars.CI_RUNNERS != 'hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(format('["self-hosted","grizzly-{0}"]', matrix.os)) || matrix.hosted }}
     timeout-minutes: 60
+    env:
+      # A pull request runs every test on Linux, and on Windows and macOS the
+      # selection that touches those systems (profile ci-native, whose rules
+      # scripts/ci_native.py checks). Everything else, a release branch's pull
+      # request included, runs every test on all three.
+      CI_PROFILE: ${{ github.event_name == 'pull_request' && matrix.os != 'linux' && !startsWith(github.head_ref, 'release/') && 'ci-native' || 'ci' }}
     steps:
       - uses: actions/checkout@v7
       # The speech engine is linked from an archive checked against its pinned
@@ -181,8 +192,9 @@ jobs:
       - name: Test on ${{ runner.os }}
         shell: bash
         run: |
-          rm -f "${CARGO_TARGET_DIR:-target}/nextest/ci/junit.xml"
-          cargo nextest run --workspace --locked --profile ci
+          rm -f "${CARGO_TARGET_DIR:-target}/nextest/$CI_PROFILE/junit.xml"
+          echo "Running the $CI_PROFILE profile" >> "$GITHUB_STEP_SUMMARY"
+          cargo nextest run --workspace --locked --profile "$CI_PROFILE"
           cargo test -p hotline-contract --locked
           # The disk left once everything is built, so a shrinking margin shows before it runs out.
           df -h .
@@ -191,7 +203,7 @@ jobs:
         if: ${{ !cancelled() }}
         shell: bash
         run: |
-          report="${CARGO_TARGET_DIR:-target}/nextest/ci/junit.xml"
+          report="${CARGO_TARGET_DIR:-target}/nextest/$CI_PROFILE/junit.xml"
           python3 scripts/flaky_tests.py "$report" || python scripts/flaky_tests.py "$report"
 
       - name: Check generated contract and window types
@@ -288,7 +300,6 @@ jobs:
         with:
           shared-key: ci-${{ matrix.runner == 'macos-26' && 'macos-macos' || 'linux-check' }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
-
 
       # The cache keeps the speech engine's build-script output and its
       # target/sherpa-onnx-prebuilt folder, but not the library unpacked into

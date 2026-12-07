@@ -29,3 +29,35 @@ fail-fast = false
 [profile.ci.junit]
 # target/nextest/ci/junit.xml
 path = "junit.xml"
+
+# What a pull request runs on Windows and macOS. Linux runs every test, so a
+# pull request's checks still cover all of them; main, a release branch and a
+# manual run run every test on all three (profile ci, above). The selection is
+# in rules, never in a list of test names, and errs toward running a test:
+#
+#  - a crate that is platform-facing, or whose code touches files, paths,
+#    processes, sockets, the keychain, the environment or the operating system
+#    through `cfg`, runs whole;
+#  - in hotline-core, every integration binary runs, and so does every module
+#    but those named in the last rule, which are the ones scripts/ci_native.py
+#    finds carrying none of those signals, in themselves or in the fixtures
+#    their tests share.
+#
+# scripts/ci_native.py reads the sources for those signals and fails the Shared
+# checks job when a module that carries one falls outside these rules, so a new
+# module that opens a file cannot silently stop running on Windows.
+[profile.ci-native]
+inherits = "ci"
+default-filter = """
+not package(hotline-contract) and (
+  package(hotline-app) | package(hotline-browser) | package(hotline-browser-core)
+  | package(hotline-cli) | package(hotline-mcp) | package(hotline-room)
+  | package(hotline-store) | package(hotline-support) | package(hotline-tools)
+  | package(hotline-voice) | package(hotline-websearch)
+  | (package(hotline-core) & not (kind(lib) & test(/^(\
+      session::avatar::face\
+      |remote::(admission|sealed)\
+      |computer::releases::lookup_tests\
+    )::/)))
+)
+"""
